@@ -103,5 +103,5 @@ The unifying reason: a review tool whose output will be *measured* must first be
 4. **`GitHubAuthError` now carries `status_code`** so auth failures can be classed retryable vs permanent.
 5. **`requirements-dev.txt` gained PyYAML** (already installed transitively via Semgrep) for the ruleset tests.
 6. **Stale statements still present** (found while writing this document, deliberately *not* edited beyond a pointer): the root `package.json` description and most of the README body still describe an "AI-powered" reviewer; the README now has a "Current state" callout that supersedes them. The PRD is unchanged and still describes the original MVP.
-7. **`.kilo/`** — an ignored directory from another tool (contains a copy of the PRD and survey). Not part of the project; untouched.
+7. **`.kilo/`** — an ignored directory from another tool (contains a copy of the PRD and survey). Not part of the project; untouched. *Update 2026-11-18: `.kilo/` now holds only Kilo's own `.gitignore`; the copies of the PRD and survey mentioned here are no longer there; the PRD and the survey are in `docs/` (the original survey PDF is also kept, byte-identical, in `docs/backup/`). It is now ignored by the root `.gitignore` as well.*
 8. **CI has not run** on the Phase 0 state, so the Ubuntu-only PoC and the CI workflow itself are unverified.

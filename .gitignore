@@ -34,6 +34,9 @@ venv/
 # Vercel
 .vercel/
 
+# Kilo (local agent tool state; nothing in it is part of the project)
+.kilo/
+
 # OS / editor
 .DS_Store
 *.log
