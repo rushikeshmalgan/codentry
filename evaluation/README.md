@@ -87,7 +87,7 @@ evaluation/
   run.py                    the CLI
   datasets/                 provenance — see below (manifests, vendored sources, license texts)
   generators/               the seeded mutation engine (Day 2)
-  labeling/                 protocol, item builder, agreement checker, calibration round (Day 3)
+  labeling/                 protocol, item builder, agreement checker, review tool, calibration round (Day 3)
   THIRD_PARTY_NOTICES.md    license texts that must accompany the redistributed code
   tests/                    harness tests
   reports/                  (created by you) run outputs; never hand-edited
@@ -203,6 +203,31 @@ PYTHONPATH=services/ai-review python -m evaluation.labeling.agreement \
     --a evaluation/labeling/labels/calibration-01.labeler-a.csv \
     --b evaluation/labeling/labels/calibration-01.labeler-b.csv
 ```
+
+### Recording your labels: the review tool
+
+A labeler can fill in their CSV by hand from the sheet, or run the review tool, which
+walks the items one at a time on their own machine (no network, standard library only):
+
+```bash
+PYTHONPATH=services/ai-review python -m evaluation.labeling.review --round main-01 --labeler a
+```
+
+It shows each item exactly as the sheet does (never any hidden field), asks for
+`1` real issue / `2` not an issue / `3` unclear and an optional note, and writes the
+answer into `labels/<round>.labeler-<a|b>.csv` after every answer. Re-running resumes at
+the first item without a label; `b` (back) and `g <item id>` let you revise an answer,
+`s` skips, `q` quits. **It never pre-fills, suggests, ranks or defaults a label** (Enter
+alone records nothing), never reads the other labeler's file, and refuses — leaving the file
+untouched — a CSV that is not a legal sheet for the round. Close the CSV in other programs
+while you use it; if a save fails the tool stops and says the last answer was not saved.
+
+Status: **IMPLEMENTED, VERIFIED LOCALLY** — pytest on synthetic rounds and scripted
+answers (`tests/test_label_review.py`), plus one subprocess run on Windows that displayed a
+real `main-01` item and quit without entering a label. **Not verified:** use by a real
+labeler across a full round, other terminals/operating systems, and the file-locked-by-Excel
+failure path on a real machine (only simulated). The committed label sheets in
+`labeling/labels/` are still blank; this tool does not change that — only people do.
 
 ## Day 4 — full run, report, identity stability, reproducibility
 

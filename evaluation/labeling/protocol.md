@@ -100,6 +100,15 @@ Label files are plain CSV with exactly the header `item_id,label,note`; `label` 
 --items … --a … --b …` validates both files (every item exactly once, legal labels, no
 extras) before computing anything, and refuses to compute on invalid input.
 
+## Tools (optional conveniences; the CSV is the record)
+
+You may fill in your CSV by hand, or run `python -m evaluation.labeling.review --round
+<round> --labeler <a|b>` (see `evaluation/README.md`): it shows the same blind view as the
+sheet, takes your `1`/`2`/`3` and note, and writes your own CSV. It is bound by rules 1–3
+above — it never labels, pre-fills, suggests or ranks, and it never shows or reads
+anything of the other labeler's. Keep your CSV to yourself until both of you have finished
+the round (for example, do not commit it to a branch the other labeler reads before then).
+
 ## What this protocol does not fix
 
 - Two people from one team, labeling third-party code, are a small and possibly correlated
