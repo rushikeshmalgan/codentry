@@ -49,9 +49,17 @@ def read_item_ids(items_path: Path) -> list[str]:
     return ids
 
 
-def read_labels(path: Path, item_ids: list[str]) -> dict[str, tuple[str, str]]:
+def read_labels(
+    path: Path, item_ids: list[str], *, allow_blank: bool = False
+) -> dict[str, tuple[str, str]]:
     """{item_id: (label, note)}; raises LabelError for anything that is not a complete,
-    legal label sheet for exactly these items."""
+    legal label sheet for exactly these items.
+
+    `allow_blank` is for the interactive review tool, which has to read a sheet that is
+    still being filled in: a blank label is then read as "not labeled yet", `("", note)`.
+    Everything else stays strict (header, every item present exactly once, no extras, no
+    illegal label), and nothing that computes agreement ever passes it.
+    """
     text = path.read_bytes().decode("utf-8-sig")
     rows = list(csv.reader(io.StringIO(text)))
     if not rows or [c.strip() for c in rows[0]] != HEADER:
@@ -65,7 +73,7 @@ def read_labels(path: Path, item_ids: list[str]) -> dict[str, tuple[str, str]]:
         item_id, label, note = row[0].strip(), row[1].strip(), row[2]
         if item_id in labels:
             raise LabelError(f"{path.name}: {item_id} appears more than once")
-        if label not in LABELS:
+        if label not in LABELS and not (allow_blank and label == ""):
             shown = label or "(blank)"
             raise LabelError(
                 f"{path.name}: {item_id} has label {shown!r}; use one of: " + ", ".join(LABELS)

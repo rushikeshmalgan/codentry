@@ -159,25 +159,34 @@ def render_sheet(round_id: str, items: list[dict[str, Any]]) -> str:
         "The question: *is this a real problem in the code as written here, something a "
         "reasonable maintainer would want changed?*\n"
     ]
-    for item in items:
-        ctx = item["context"]
-        flagged = range(ctx["flagged"][0], ctx["flagged"][1] + 1)
-        width = len(str(ctx["first_line"] + len(ctx["lines"])))
-        code = "\n".join(
-            f"{'>' if n in flagged else ' '} {n:>{width}} | {text}"
-            for n, text in enumerate(ctx["lines"], start=ctx["first_line"])
-        )
-        where = (f"line {item['start_line']}" if item["start_line"] == item["end_line"]
-                 else f"lines {item['start_line']}-{item['end_line']}")
-        parts.append(
-            f"\n---\n\n## {item['item_id']}\n\n"
-            f"- **Project / case:** `{item['case_id']}`\n"
-            f"- **File:** `{item['file']}`, {where}\n"
-            f"- **Tool:** {item['tool']}  ·  **Rule:** `{item['rule']}`\n"
-            f"- **Message:** {item['message']}\n\n"
-            f"```text\n{code}\n```\n"
-        )
+    parts.extend(render_item(item) for item in items)
     return "".join(parts)
+
+
+def render_item(item: dict[str, Any]) -> str:
+    """One item as the sheet shows it, and the only view of an item labelers get.
+
+    Reads the visible fields only: never `hidden` (arm, severity, identity key, change
+    status). The interactive review tool (review.py) shows exactly this text, so what a
+    labeler sees does not depend on whether they read the sheet or ran the tool.
+    """
+    ctx = item["context"]
+    flagged = range(ctx["flagged"][0], ctx["flagged"][1] + 1)
+    width = len(str(ctx["first_line"] + len(ctx["lines"])))
+    code = "\n".join(
+        f"{'>' if n in flagged else ' '} {n:>{width}} | {text}"
+        for n, text in enumerate(ctx["lines"], start=ctx["first_line"])
+    )
+    where = (f"line {item['start_line']}" if item["start_line"] == item["end_line"]
+             else f"lines {item['start_line']}-{item['end_line']}")
+    return (
+        f"\n---\n\n## {item['item_id']}\n\n"
+        f"- **Project / case:** `{item['case_id']}`\n"
+        f"- **File:** `{item['file']}`, {where}\n"
+        f"- **Tool:** {item['tool']}  ·  **Rule:** `{item['rule']}`\n"
+        f"- **Message:** {item['message']}\n\n"
+        f"```text\n{code}\n```\n"
+    )
 
 
 def blank_label_csv(items: list[dict[str, Any]]) -> str:

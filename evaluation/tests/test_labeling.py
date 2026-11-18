@@ -281,3 +281,45 @@ def test_the_sheet_does_not_leak_hidden_fields():
 def test_the_label_files_are_pinned_against_line_ending_conversion():
     attributes = (LABELING / ".gitattributes").read_text(encoding="utf-8")
     assert "*.csv" in attributes and "-text" in attributes
+
+
+# ---- shared pieces the review tool and the report build on -------------------------
+@pytest.mark.parametrize("round_id", ["calibration-01", "main-01"])
+def test_the_committed_sheets_regenerate_byte_for_byte_from_their_items(round_id):
+    """Guards the sheet format: refactoring how an item is rendered must not change what
+    labelers were already given."""
+    folder = LABELING / "calibration"
+    chosen = json.loads((folder / f"{round_id}.items.json").read_bytes().decode("utf-8"))
+    committed = (folder / f"{round_id}.sheet.md").read_bytes().decode("utf-8")
+    assert items.render_sheet(round_id, chosen) == committed
+
+
+def test_render_item_is_exactly_the_per_item_part_of_the_sheet():
+    chosen = committed_items()
+    sheet = items.render_sheet("calibration-01", chosen)
+    assert sheet.endswith("".join(items.render_item(i) for i in chosen))
+    assert "## calibration-01-01" in items.render_item(chosen[0])
+
+
+def test_read_labels_can_accept_blank_labels_for_a_partly_filled_sheet(tmp_path):
+    path = write_csv(tmp_path / "a.csv", full(["real issue", "", "", "unclear", ""]))
+    labels = read_labels(path, IDS, allow_blank=True)
+    assert [labels[i][0] for i in IDS] == ["real issue", "", "", "unclear", ""]
+    with pytest.raises(LabelError, match="blank"):  # the default is unchanged: refuse
+        read_labels(path, IDS)
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda rows: rows.__setitem__(0, ("r-01", "maybe", "")), "maybe"),
+        (lambda rows: rows.append(("r-99", "", "")), "unknown items r-99"),
+        (lambda rows: rows.append(("r-01", "", "")), "more than once"),
+        (lambda rows: rows.pop(), "missing"),
+    ],
+)
+def test_allowing_blank_labels_does_not_relax_anything_else(tmp_path, mutate, message):
+    rows = full(["real issue"] * 5)
+    mutate(rows)
+    with pytest.raises(LabelError, match=message):
+        read_labels(write_csv(tmp_path / "a.csv", rows), IDS, allow_blank=True)
