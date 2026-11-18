@@ -109,6 +109,12 @@ above — it never labels, pre-fills, suggests or ranks, and it never shows or r
 anything of the other labeler's. Keep your CSV to yourself until both of you have finished
 the round (for example, do not commit it to a branch the other labeler reads before then).
 
+When both of you have finished, `python -m evaluation.labeling.report --round <round>`
+prepares the meeting: agreement figures and, for each disagreement, the item with both labels
+and both notes side by side. It refuses until both sheets are complete, and it only
+displays; the resolved labels are still written by you, by hand, as described under
+Resolution.
+
 ## What this protocol does not fix
 
 - Two people from one team, labeling third-party code, are a small and possibly correlated

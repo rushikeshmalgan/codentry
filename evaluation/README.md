@@ -87,7 +87,7 @@ evaluation/
   run.py                    the CLI
   datasets/                 provenance — see below (manifests, vendored sources, license texts)
   generators/               the seeded mutation engine (Day 2)
-  labeling/                 protocol, item builder, agreement checker, review tool, calibration round (Day 3)
+  labeling/                 protocol, item builder, agreement checker, review tool, agreement report, calibration round (Day 3)
   THIRD_PARTY_NOTICES.md    license texts that must accompany the redistributed code
   tests/                    harness tests
   reports/                  (created by you) run outputs; never hand-edited
@@ -228,6 +228,39 @@ real `main-01` item and quit without entering a label. **Not verified:** use by 
 labeler across a full round, other terminals/operating systems, and the file-locked-by-Excel
 failure path on a real machine (only simulated). The committed label sheets in
 `labeling/labels/` are still blank; this tool does not change that — only people do.
+
+### Agreement and the adjudication report
+
+Once **both** labelers have finished a round, one command prepares the meeting where they
+settle their disagreements:
+
+```bash
+PYTHONPATH=services/ai-review python -m evaluation.labeling.report --round main-01 \
+    [--out main-01-agreement.md]
+```
+
+It prints markdown: raw agreement, Cohen's κ over three labels and with `unclear` merged into
+`not an issue` (computed by `agreement.compare`; nothing is reimplemented), each labeler's
+label counts, the confusion matrix, a per-item agree/disagree table, and for every
+disagreement the item as the sheet shows it with **both labels and both notes side by
+side**. It warns when a labeler gave one label to 80% or more of the items (κ can then be
+low or undefined despite high raw agreement — likely for `main-01`, where 24 of 30 items
+are one rule). It states that the interval on κ is wide and computes none; calibration
+rounds are marked "practice round, not a reported figure".
+
+It **refuses** (exit 2, nothing on stdout) unless both sheets are complete and legal, and
+names the unfinished labeler, so it cannot be used to peek at half-finished answers. It
+writes no label file, no adjudication and no resolved label: the resolution step in
+`labeling/protocol.md` stays a human one, and an adjudication-file writer is **not
+implemented** (the schema defines the row, the protocol does not yet say where the file
+lives). The older `python -m evaluation.labeling.agreement` still works and prints the plain
+figures.
+
+Status: **IMPLEMENTED, VERIFIED LOCALLY** — pytest on synthetic rounds (the κ checks include a
+hand-computed example), and an end-to-end run of review → refused report → resume → report on
+a synthetic round. **Not verified:** on real labels (none exist yet), in CI (these tests
+have not run there), and whether the team finds the report's layout useful in an actual
+adjudication meeting.
 
 ## Day 4 — full run, report, identity stability, reproducibility
 
