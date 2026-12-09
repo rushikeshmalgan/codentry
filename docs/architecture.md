@@ -222,4 +222,6 @@ anticipates it; nothing constructs one (`tests/test_scope_guards.py`).
     401 and the service-role store passes every contract test
     (`tests/test_data_api_exposure.py`). `tests/test_migrations_rls.py` fails if a
     future migration creates a table without enabling RLS. **NOT VERIFIED on a hosted
-    project:** confirm with `track_g_check.py`'s `anon_data_api_closed` check.
+    project:** confirm with `track_g_check.py`'s `anon_data_api_closed` check (it passes
+    only on PostgREST's permission denied, code `42501`; anything else is INCONCLUSIVE)
+    and with the catalog query in `docs/first-deployment-runbook.md`.

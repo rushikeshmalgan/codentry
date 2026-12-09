@@ -12,13 +12,16 @@ docs/track-g-checklist.md). It answers, with observed values:
   - which findings were stored, by change status?
   - after a GitHub "Redeliver": was the redelivery deduplicated (no second job)?
   - is the Supabase Data API closed to the anon key (migration 0005; architecture.md gap #10)?
+    Only PostgREST's own "permission denied" (SQLSTATE 42501) counts: any other 401/403
+    can come from a gateway refusing the key before the database is reached, so it is
+    INCONCLUSIVE, never a pass.
 
 Read-only: it only sends GET requests. Credentials come from environment variables and
 are never printed or written: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and optionally
 SUPABASE_ANON_KEY; RENDER_URL and VERCEL_URL can be flags or environment variables.
 Standard library only, so it runs without the service's virtualenv.
 
-Exit status: 0 if no check FAILED, 1 otherwise, 2 on a usage error.
+Exit status: 0 if no check FAILED or was INCONCLUSIVE, 1 otherwise, 2 on a usage error.
 """
 
 from __future__ import annotations
@@ -45,6 +48,10 @@ TERMINAL_OK = ("completed", "partial")
 IN_FLIGHT = ("pending", "running")
 
 PASS, FAIL, INFO, SKIP = "PASS", "FAIL", "INFO", "SKIP"
+# Neither proof nor disproof: the check could not observe what it needs to decide.
+INCONCLUSIVE = "INCONCLUSIVE"
+# PostgreSQL's insufficient_privilege, as PostgREST reports it in the JSON error body.
+PERMISSION_DENIED = "42501"
 
 
 @dataclass(frozen=True)
@@ -109,13 +116,15 @@ class TrackG:
         self._now = now
 
     # --- HTTP helpers -------------------------------------------------------------
-    def _rest(self, table: str, params: dict[str, str], key: str | None = None) -> Response:
+    def _rest(
+        self, table: str, params: dict[str, str], key: str | None = None, bearer: bool = True
+    ) -> Response:
         key = key or self._service_key or ""
         query = urllib.parse.urlencode(params, safe=",.()*:")
-        return self._fetch(
-            f"{self._supabase_url}/rest/v1/{table}?{query}",
-            {"apikey": key, "Authorization": f"Bearer {key}"},
-        )
+        headers = {"apikey": key}
+        if bearer:
+            headers["Authorization"] = f"Bearer {key}"
+        return self._fetch(f"{self._supabase_url}/rest/v1/{table}?{query}", headers)
 
     def _rows(self, table: str, params: dict[str, str]) -> list[dict] | None:
         response = self._rest(table, params)
@@ -398,16 +407,32 @@ class TrackG:
     def exposure_check(self) -> Check:
         if not (self._supabase_url and self._anon_key):
             return Check("anon_data_api_closed", SKIP, "SUPABASE_ANON_KEY not set", "")
+        # `apikey` only: Supabase's newer publishable keys are not JWTs, and as a Bearer
+        # token a gateway refuses them before PostgREST is ever reached.
         response = self._rest(
-            "webhook_deliveries", {"select": "id", "limit": "1"}, key=self._anon_key
+            "webhook_deliveries", {"select": "id", "limit": "1"}, key=self._anon_key,
+            bearer=False,
         )
-        closed = response.status in (401, 403)
-        return Check(
-            "anon_data_api_closed",
-            PASS if closed else FAIL,
-            f"anon GET webhook_deliveries -> HTTP {response.status}",
-            "HTTP 401/403 (migration 0005 applied on this project)",
+        body = response.json()
+        denied = isinstance(body, dict) and body.get("code") == PERMISSION_DENIED
+        # Only the status and whether the body was PostgREST's permission denied are
+        # reported: the body itself is never echoed.
+        observed = (
+            f"anon GET webhook_deliveries -> HTTP {response.status}, "
+            f"PostgREST permission denied (42501): {'yes' if denied else 'no'}"
         )
+        expected = "HTTP 401/403 with PostgREST code 42501 (migration 0005 applied)"
+        if 200 <= response.status < 300:
+            status, observed = FAIL, observed + "; the anon key can read this table"
+        elif response.status in (401, 403) and denied:
+            status = PASS
+        else:
+            status = INCONCLUSIVE
+            observed += (
+                "; not proof either way (a gateway may have refused the key before the "
+                "database): run the SQL check in docs/first-deployment-runbook.md"
+            )
+        return Check("anon_data_api_closed", status, observed, expected)
 
 
 def _parse_ts(value: object) -> datetime:
@@ -428,9 +453,11 @@ def run_checks(tg: TrackG, args: argparse.Namespace) -> list[Check]:
 
 def render_text(checks: list[Check]) -> str:
     width = max(len(c.name) for c in checks)
-    lines = [f"{c.status:<4}  {c.name:<{width}}  {c.observed}" for c in checks]
+    status_width = max(len(c.status) for c in checks)
+    lines = [f"{c.status:<{status_width}}  {c.name:<{width}}  {c.observed}" for c in checks]
     failed = sum(c.status == FAIL for c in checks)
-    lines.append(f"\n{failed} failed, {len(checks)} checks")
+    inconclusive = sum(c.status == INCONCLUSIVE for c in checks)
+    lines.append(f"\n{failed} failed, {inconclusive} inconclusive, {len(checks)} checks")
     return "\n".join(lines)
 
 
@@ -484,7 +511,7 @@ def main(argv: list[str] | None = None, fetch: Fetch = http_get) -> int:
     if args.markdown:
         with open(args.markdown, "a", encoding="utf-8") as handle:
             handle.write(render_markdown(checks, args, datetime.now(timezone.utc)) + "\n")
-    return 1 if any(c.status == FAIL for c in checks) else 0
+    return 1 if any(c.status in (FAIL, INCONCLUSIVE) for c in checks) else 0
 
 
 if __name__ == "__main__":

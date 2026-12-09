@@ -36,11 +36,25 @@ Total cost: $0 — every service used has a free tier sufficient for this.
      read and change every Codentry table, `docs/architecture.md` gap #10)
 5. Confirm in Table Editor that `installations`, `repositories`,
    `pull_requests`, `review_runs`, `webhook_deliveries`, and `findings` all
-   exist (empty is fine — they just need to exist). Then confirm row level
-   security in the SQL Editor; every row must say `true`:
-   `select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r';`
+   exist (empty is fine — they just need to exist). Then run this in the SQL
+   Editor. It must return exactly six rows, each `t | f | f | 0` (row level
+   security on; no privileges for `anon` or `authenticated`; no policies). On a
+   fresh local stack with 0001–0005 it returned exactly that (9 Dec 2026):
+   ```sql
+   select c.relname as table_name,
+          c.relrowsecurity as rls_on,
+          has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as anon_any_priv,
+          has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as authenticated_any_priv,
+          (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) as policies
+   from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
+   order by 1;
+   ```
 6. Once Render is up (Step 2), `track_g_check.py`'s `anon_data_api_closed` check
-   (`docs/track-g-checklist.md`) confirms the anon key is refused on this project.
+   (`docs/track-g-checklist.md`) confirms over HTTP that the anon key is refused on this
+   project. It PASSes only on PostgREST's own "permission denied" (code `42501`). A 401/403
+   without that code is INCONCLUSIVE, not a pass: a gateway may have refused the key before
+   the database saw the request. In that case the SQL check in item 5 is the evidence.
 
 Full detail: `supabase/README.md`.
 
