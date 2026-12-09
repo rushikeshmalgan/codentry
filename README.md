@@ -1,10 +1,10 @@
 # Codentry
 
-**Codentry — AI-Powered GitHub Code Review Assistant**
+**Codentry — GitHub Code Review Assistant (static analysis today; AI review planned)**
 
-Codentry is an AI-powered GitHub App that automatically reviews Pull Requests and provides actionable code-review feedback directly inside GitHub.
+Codentry is a GitHub App that reviews pull requests with deterministic differential static analysis (ESLint + Semgrep). AI review is planned and will be measured before it is trusted.
 
-The project combines **deterministic static analysis** with **AI-based semantic reasoning** to identify bugs, security issues, code-quality problems, and potential improvements while keeping the review process native to GitHub.
+The planned design combines **deterministic static analysis** with **AI-based semantic reasoning** to identify bugs, security issues, code-quality problems, and potential improvements while keeping the review process native to GitHub. Today only the static-analysis half is built.
 
 > **Current MVP focus:** JavaScript / TypeScript repositories.
 
@@ -28,6 +28,10 @@ The project combines **deterministic static analysis** with **AI-based semantic 
 > [docs/8_DAY_IMPLEMENTATION_PLAN.md](docs/8_DAY_IMPLEMENTATION_PLAN.md) ·
 > [updated literature survey](docs/literature-survey-updated-2026-09-24.pdf).
 
+**Project files:** [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) ·
+[Code of conduct](CODE_OF_CONDUCT.md) · [Third-party notices](evaluation/THIRD_PARTY_NOTICES.md) ·
+[NOTICE](NOTICE) · License: **[LICENSE: not chosen yet; there is no LICENSE file]**
+
 ---
 
 ## 🚀 Why Codentry?
@@ -50,14 +54,14 @@ Codentry combines both approaches:
               ┌────────────┴────────────┐
               ▼                         ▼
        Static Analysis              AI Review
-       ESLint / Semgrep             Claude API
+       ESLint / Semgrep    (planned, not implemented)
               │                         │
               └────────────┬────────────┘
                            ▼
                     Finding Normalization
                            │
                            ▼
-                  GitHub PR Comments
+             GitHub PR Comments (planned)
 ```
 
 This allows Codentry to study the effectiveness of:
@@ -85,9 +89,9 @@ The MVP uses:
 
 These tools provide reproducible findings that can be independently evaluated.
 
-### AI-Powered Reasoning
+### Planned: AI-Powered Reasoning
 
-The AI layer uses **Claude API** to analyze issues that may require:
+The planned AI layer is designed to use an LLM to analyze issues that may require:
 
 * Semantic understanding
 * Code context
@@ -98,13 +102,20 @@ The AI layer uses **Claude API** to analyze issues that may require:
 
 The AI layer is designed to complement static analysis rather than simply repeat it.
 
+**Not implemented in the service.** Claude is the intended model for the AI arm when it is
+evaluated, as a reviewer being measured and never as the labeler or judge (see
+[docs/research-design.md](docs/research-design.md)). A local Ollama demo exists on branch `demo/ai-arm`.
+
 ### Repository Context
 
 A later phase introduces repository-level context using retrieval and **pgvector**.
 
 Rather than sending an entire repository to the model, Codentry can retrieve relevant files and code based on the Pull Request.
 
-### Security-Aware AI Review
+### Planned: Security-Aware AI Review
+
+_The prompt-injection defences below describe the design for the future AI step, not shipped code.
+Webhook spoofing and replay protection are implemented today (see the Security section below)._
 
 Repository code, comments, commit messages, and PR descriptions are treated as **untrusted input**.
 
@@ -158,9 +169,9 @@ codentry/
 | Backend             | FastAPI               |
 | Backend Language    | Python                |
 | Database            | PostgreSQL / Supabase |
-| Vector Search       | pgvector              |
+| Vector Search       | pgvector (extension enabled, unused) |
 | Static Analysis     | ESLint, Semgrep       |
-| AI                  | Claude API            |
+| AI                  | none yet (planned: Claude API; Ollama demo on `demo/ai-arm`) |
 | GitHub Integration  | GitHub App            |
 | Frontend Hosting    | Vercel                |
 | Backend Hosting     | Render                |
@@ -197,13 +208,13 @@ The planned review pipeline is:
                  Static Findings
                         │
                         ▼
-                 Claude AI Review
+      AI review (planned, not implemented)
                         │
                         ▼
                 Finding Normalizer
                         │
                         ▼
-              GitHub PR Comments
+          GitHub PR Comments (planned)
 ```
 
 The static and AI findings remain independently identifiable so that their performance can be evaluated separately.
@@ -311,6 +322,24 @@ Static analysis such as Semgrep can also help identify suspicious prompt-injecti
 
 # 📁 Project Status
 
+### How the phase numbers fit together
+
+Several numbering schemes appear in this repository. This README keeps the original build-phase
+numbers, because code comments and migrations use them too. This table maps the rest.
+
+| Label | Where you will see it | What it means | Status |
+|---|---|---|---|
+| Phase 0 | this README, [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/phase0-hardening-report.md](docs/phase0-hardening-report.md) | Foundation hardening, done after Phases 1–3 | Done, verified locally |
+| Phases 1–3 | this README, code comments, `supabase/migrations/0001`–`0003` | Original build plan: foundation, GitHub integration, static analysis | Done in code |
+| Phase 4 | this README, `packages/schemas`, migration `0003` comment | Original build plan: AI review | Planned, not built |
+| Phase 5 | code comments, migration `0003` comment, `docs/staging-test-phase2.md` | Original build plan: posting findings as PR comments | Not built |
+| Phase 7 | [docs/deployment.md](docs/deployment.md), `services/ai-review/tests/test_analysis_performance.py` | Original build plan: real-PR latency measured on real infrastructure | Not done (no real deployment yet) |
+| Phases 9–10 | migration `0001` comment, `.env.example`, `services/ai-review/app/config.py`, `supabase/README.md` | Original build plan: repository-level RAG (pgvector) and evaluation tables | Deferred; the `vector` extension is enabled but unused |
+| Days 1–8 | [docs/8_DAY_IMPLEMENTATION_PLAN.md](docs/8_DAY_IMPLEMENTATION_PLAN.md), [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | Current plan: offline evaluation harness first, then a gated AI arm | Days 1–6 done per PROJECT_STATUS; the Day 5 AI-arm gate was checked and not opened |
+| "Phase 4" (RAG), "Phase 6" (evaluation harness) | the original literature survey; see [docs/WHAT_CHANGED.md](docs/WHAT_CHANGED.md) | Superseded roadmap | Replaced by the 8-day plan |
+
+The other files still use their own labels; renaming them is not done yet.
+
 ### Phase 0 — Foundation hardening ✅ (code, locally verified) / ⚠️ (not verified against real GitHub, Supabase, or a deployment)
 
 Completed (details and honest limits in [`docs/architecture.md`](docs/architecture.md)):
@@ -321,7 +350,7 @@ Completed (details and honest limits in [`docs/architecture.md`](docs/architectu
 * Reviews pinned to exact head/base/merge-base SHAs, paginated file listing (never a silent partial result), deterministic superseding of stale runs
 * **Differential analysis** (merge base → head): findings are `new` / `existing` (`moved`) / `fixed`, with line-number-independent finding identity
 * Production fails closed (no in-memory fallback, no FastAPI docs, internal pages gated), secret redaction, and honest `partial` run status
-* Evaluation scaffold + research design recorded (`evaluation/`, `docs/research-design.md`) — **no experiment has been run**
+* Evaluation scaffold + research design recorded (`evaluation/`, `docs/research-design.md`) — **no experiment had been run** at the end of Phase 0 (the first full Arm A run came later, on Day 4 of the 8-day plan)
 
 Not done / known gaps: no Vercel-side webhook inbox (an event that never reaches the backend is lost until manually redelivered), not a real sandbox, `SupabaseReviewStore` and migration `0004` never run against a live Postgres, and **no real GitHub end-to-end run** (USER ACTION REQUIRED — see `docs/first-deployment-runbook.md`).
 
@@ -379,7 +408,11 @@ Not yet done: `analysis/changed_files.py` (GitHub content fetching) is
 tested only against mocked HTTP — no live GitHub App exists yet to verify
 it against a real PR (same USER ACTION REQUIRED as Phase 2).
 
-### Phase 4 — AI Review
+### Phase 4 — AI Review (planned, not built)
+
+Nothing in this section exists in `services/ai-review`: the scope-guard tests
+(`services/ai-review/tests/test_scope_guards.py`) fail if an AI SDK is added there. In the 8-day
+plan, the Day 5 AI-arm gate was checked and not opened. A local Ollama demo exists on branch `demo/ai-arm`.
 
 Planned:
 
@@ -390,15 +423,16 @@ Planned:
 * Security reasoning
 * Context-aware review
 
-### Future Research Phases
+### Future work (not numbered)
 
 * Repository-level RAG
 * pgvector retrieval
-* Evaluation harness
-* Benchmark datasets
 * Human vs AI-generated PR experiments
 * Retrieval experiments
 * Optional multi-agent architecture
+
+The evaluation harness and benchmark datasets, once listed here, now exist (8-day plan, Days 1–3;
+see [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)).
 
 ---
 
@@ -427,7 +461,7 @@ Future analyzers could follow an adapter model:
              Unified Findings
                     │
                     ▼
-                 Claude
+           AI review (planned)
 ```
 
 The goal is to avoid making the core review pipeline dependent on a single programming language.
@@ -543,7 +577,9 @@ Every review finding should be traceable to its source and evaluated independent
 
 ### 4. Minimal AI authority
 
-Claude provides review reasoning but does not modify, approve, or merge code.
+The planned AI step (Claude) would provide review reasoning only. It never modifies, approves, or
+merges code: this is a design boundary, and the scope-guard tests already forbid approve/merge calls
+in the service.
 
 ### 5. Security first
 
