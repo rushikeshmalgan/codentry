@@ -29,6 +29,21 @@ def _ok(body, seconds=0.2, status=200):
     return tg.Response(status, json.dumps(body).encode(), seconds)
 
 
+# What PostgREST answered an anon GET on the local Supabase stack with migration 0005
+# applied (measured 9 Dec 2026): the database itself refused the anon role.
+POSTGREST_PERMISSION_DENIED = _ok(
+    {
+        "code": "42501",
+        "details": None,
+        "hint": "Grant the required privileges to the current role with: "
+        "GRANT SELECT ON public.webhook_deliveries TO anon;",
+        "message": "permission denied for table webhook_deliveries",
+    },
+    seconds=0.1,
+    status=401,
+)
+
+
 class FakeWorld:
     """Answers GET requests the way the real services would, from editable state."""
 
@@ -37,7 +52,8 @@ class FakeWorld:
         self.health = _ok({"status": "ok", "worker": "running"})
         self.status = _ok({"web": "ok", "backend": "ok"})
         self.webhook_route = tg.Response(405, b"", 0.1)
-        self.anon_status = 401
+        self.anon_response = POSTGREST_PERMISSION_DENIED
+        self.anon_headers = []
         self.repos = [{"id": "repo-1", "is_active": True}]
         self.prs = [{"id": "pr-1", "head_sha": HEAD, "state": "open"}]
         self.runs = [
@@ -65,7 +81,8 @@ class FakeWorld:
         table = parsed.path.rsplit("/", 1)[-1]
         query = parse_qs(parsed.query)
         if headers["apikey"] == ANON_KEY:
-            return tg.Response(self.anon_status, b"[]", 0.1)
+            self.anon_headers.append(dict(headers))
+            return self.anon_response
         assert headers["apikey"] == SERVICE_KEY
         if table == "webhook_deliveries" and "delivery_id" in query:
             wanted = query["delivery_id"][0].removeprefix("eq.")
@@ -197,10 +214,93 @@ def test_redelivery_passes_only_with_one_run_for_the_head(world):
     assert bad["redelivery_dedup"].status == tg.FAIL
 
 
+def _exposure(world):
+    return _checker(world).exposure_check()
+
+
 def test_an_open_anon_data_api_fails_the_exposure_check(world):
-    world.anon_status = 200
+    world.anon_response = tg.Response(200, b"[]", 0.1)
     check = _by_name(tg.run_checks(_checker(world), _args()))["anon_data_api_closed"]
     assert check.status == tg.FAIL
+
+
+def test_postgrest_permission_denied_is_the_only_pass(world):
+    """401 or 403 *with* SQLSTATE 42501 means PostgREST reached the database and the
+    database refused the anon role: migration 0005 is in effect."""
+    assert _exposure(world).status == "PASS"
+    world.anon_response = _ok({"code": "42501", "message": "permission denied"}, status=403)
+    assert _exposure(world).status == "PASS"
+
+
+@pytest.mark.parametrize(
+    "status, body",
+    [
+        (401, b""),  # bare status, no body
+        (401, b"[]"),
+        (401, b'{"message":"Invalid API key"}'),  # a gateway refusing the key itself
+        (401, b'{"code":"PGRST301","message":"JWSError JWSInvalidSignature"}'),  # bad JWT
+        (403, b'{"message":"Forbidden"}'),
+        (401, b"<html>401 Authorization Required</html>"),
+        (401, b'{"code":42501}'),  # not PostgREST's string code
+    ],
+)
+def test_a_401_or_403_without_permission_denied_is_inconclusive_never_a_pass(
+    world, status, body
+):
+    """A gateway can refuse a key before PostgREST ever sees the request (for example a
+    new sb_publishable_ key sent as a Bearer token). That says nothing about RLS."""
+    world.anon_response = tg.Response(status, body, 0.1)
+    check = _exposure(world)
+    assert check.status == "INCONCLUSIVE"
+    assert f"HTTP {status}" in check.observed
+
+
+@pytest.mark.parametrize(
+    "status, body",
+    [
+        (0, b"ConnectionRefusedError"),  # no HTTP response at all
+        (404, b""),
+        (502, b""),
+        (500, b'{"code":"42501"}'),  # 42501 only counts with PostgREST's 401/403
+    ],
+)
+def test_no_answer_or_an_unexpected_status_is_inconclusive_not_a_verdict(world, status, body):
+    world.anon_response = tg.Response(status, body, 0.1)
+    assert _exposure(world).status == "INCONCLUSIVE"
+
+
+def test_a_2xx_fails_even_if_the_body_looks_like_permission_denied(world):
+    world.anon_response = _ok({"code": "42501"}, status=200)
+    assert _exposure(world).status == "FAIL"
+
+
+def test_the_anon_key_is_sent_only_in_the_apikey_header(world):
+    """Supabase's non-JWT keys belong in `apikey` only; as a Bearer token a gateway
+    rejects them before the database is reached, which could never prove anything."""
+    _exposure(world)
+    assert world.anon_headers == [{"apikey": ANON_KEY}]
+
+
+def test_the_response_body_is_never_echoed_into_the_report(world):
+    world.anon_response = _ok(
+        {"code": f"echo-{ANON_KEY}", "message": f"bad key {ANON_KEY}"}, status=401
+    )
+    check = _exposure(world)
+    assert check.status == "INCONCLUSIVE"
+    assert ANON_KEY not in check.observed + check.expected
+
+
+def test_an_inconclusive_check_makes_the_exit_status_nonzero(world, monkeypatch, capsys):
+    """Everything else healthy, the exposure check only inconclusive: never exit 0."""
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE)
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY)
+    monkeypatch.setenv("SUPABASE_ANON_KEY", ANON_KEY)
+    world.anon_response = tg.Response(401, b'{"message":"Invalid API key"}', 0.1)
+    code = tg.main(["--repo", "o/r", "--pr", "1", "--render-url", RENDER,
+                    "--vercel-url", VERCEL], fetch=world)
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "INCONCLUSIVE" in out and "1 inconclusive" in out
 
 
 def test_missing_configuration_skips_instead_of_guessing(world):
