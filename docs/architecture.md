@@ -167,7 +167,9 @@ The in-memory store exists only for development and tests.
 No Anthropic/OpenAI/Gemini SDK, prompt builder, AI validator, AI finding, model
 router, RAG, multi-agent code, AI confidence scores, dashboard, billing, or
 comment posting. `Finding.source` allows `"AI"` only because the schema contract
-anticipates it; nothing constructs one (`tests/test_scope_guards.py`).
+anticipates it; nothing constructs one (`tests/test_scope_guards.py`). The design
+for posting one COMMENT-only review per (PR, head SHA) is a proposal, not built:
+[`proposals/2.1-2.2-comment-only-review-posting.md`](proposals/2.1-2.2-comment-only-review-posting.md).
 `evaluation/` holds only the offline evaluation harness (case format, Arm A runner, matching, statistics, dataset importers with 237 cases, labeling tools): no AI arm and no results. It imports `analysis/` and nothing from `app/`, and production code never imports it (`tests/test_scope_guards.py`).
 
 ## Known remaining gaps (read before trusting this)
@@ -176,8 +178,11 @@ anticipates it; nothing constructs one (`tests/test_scope_guards.py`).
    *reaches* `services/ai-review`. If Render is unreachable when GitHub's webhook
    arrives (cold start, outage), `apps/web` retries once, returns 502, and the
    event is stored nowhere Codentry controls. Recovery is a manual GitHub
-   "Redeliver". Closing this needs an insert-only inbox on the Vercel side with
-   HMAC re-verification on pickup; it is the next architectural step, not done.
+   "Redeliver". It is the next architectural step, not done. Since migration 0005
+   removed every `anon` privilege, an anon insert-only table would reopen the Data
+   API; the proposed design (a Supabase Edge Function that checks the HMAC before
+   the write, with a payload size cap) is in
+   [`proposals/3.1-durable-webhook-inbox.md`](proposals/3.1-durable-webhook-inbox.md).
 2. **Not a sandbox.** Subprocesses get a scrubbed env, a temp HOME, resource
    flags, and are killed on timeout — but there is no container, seccomp, or
    network namespace. A tool vulnerability that escapes ESLint/Semgrep parsing
