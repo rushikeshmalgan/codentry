@@ -182,13 +182,17 @@ anticipates it; nothing constructs one (`tests/test_scope_guards.py`).
    flags, and are killed on timeout — but there is no container, seccomp, or
    network namespace. A tool vulnerability that escapes ESLint/Semgrep parsing
    could still touch the host filesystem and network. Mitigation is
-   defense-in-depth, not isolation. Run under an unprivileged user in a
-   throwaway container in any real deployment.
-3. **`SupabaseReviewStore` has never run against a live Postgres.** Claim and
-   finalize race-safety are by construction (conditional updates); they are
-   proven only for the in-memory store. `finalize` is four PostgREST calls, not
-   one transaction; a lease expiring mid-finalize is handled (the newer attempt
-   replaces the findings) but is not proven against a live database.
+   defense-in-depth, not isolation. `services/ai-review/Dockerfile` now runs the
+   service as an unprivileged user (uid 10001) with a read-only application
+   tree, and the CLI has been run in it with `--network none --read-only`
+   (VERIFIED LOCALLY); it is still not seccomp- or namespace-isolated, and it has
+   not been built on Render.
+3. **`SupabaseReviewStore` has run only against a local Supabase stack**
+   (Postgres 17 + PostgREST, migrations 0001–0004; `docs/store-contract-tests.md`).
+   The full state-machine suite passes on it, and the claim races pass 5/5 repeated
+   rounds there: evidence, not proof, and not a hosted project. `finalize` is four
+   PostgREST calls, not one transaction; a lease expiring mid-finalize is handled
+   (the newer attempt replaces the findings) but that interleaving is not tested.
 4. **Real GitHub end-to-end has not been run.** No GitHub App, Supabase project,
    Render service, or Vercel deployment exists in this environment. The
    verification here is a local, mocked-GitHub run with real ESLint/Semgrep
@@ -199,7 +203,23 @@ anticipates it; nothing constructs one (`tests/test_scope_guards.py`).
 6. **Secret redaction is pattern-based** and will miss bespoke token formats.
 7. **A single worker thread** processes one PR at a time; a large PR delays
    others. On a host that sleeps when idle the worker sleeps too.
-8. **Free-tier CPU/memory/cold-start behavior is unmeasured.**
+8. **Free-tier CPU/memory/cold-start behavior is unmeasured on Render.** A local
+   Docker proxy shows the cost: the same analysis CLI run is `completed` at
+   0.25 CPU (34 s) and `partial_failure` at 0.1 CPU (67 s, Semgrep over its 30 s
+   timeout). Treat Render free-tier runs as likely `partial` until measured.
 9. **POSIX-only PoC** (`--parser=./evil.js` smuggled through a directory named
-   `--parser=.`) cannot run on Windows; it is exercised by CI on Ubuntu, which
-   has not run yet.
+   `--parser=.`) cannot run on Windows; it ran and passed in the Linux container
+   (VERIFIED LOCALLY); Ubuntu CI has not run it on the current branch yet.
+10. **The Supabase Data API was open to the anon key; closed by migration 0005,
+    verified only locally.** Migrations 0001–0004 left row level security off on all
+    six tables with the `anon` role holding the default table privileges. Measured on
+    the local stack: with only the anon key (which Supabase treats as public) a caller
+    could read webhook payloads, installations and review runs, and insert, update and
+    delete rows, including a `webhook_deliveries` row in `retryable` state that the
+    sweeper would process, bypassing the HMAC check and the internal secret.
+    `0005_lock_down_data_api.sql` enables RLS on every table and revokes the anon /
+    authenticated privileges; on the local stack every anon read and write now gets
+    401 and the service-role store passes every contract test
+    (`tests/test_data_api_exposure.py`). `tests/test_migrations_rls.py` fails if a
+    future migration creates a table without enabling RLS. **NOT VERIFIED on a hosted
+    project:** confirm with `track_g_check.py`'s `anon_data_api_closed` check.

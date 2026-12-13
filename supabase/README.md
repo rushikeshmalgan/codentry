@@ -32,7 +32,24 @@ step with no credentials this repository can assume exist.
   merge-base SHA, attempts, lease/not-before `available_at`, `analysis_meta`,
   `error_code`, `partial`/`superseded` statuses, unique `(pull_request_id,
   head_sha)`), `pull_requests.github_updated_at`, and the finding identity /
-  differential columns. **Not yet run against a live Supabase project.**
+  differential columns. Applies cleanly to Postgres 17 in the local stack below;
+  **not yet run against a hosted Supabase project.**
+
+- `0005_lock_down_data_api.sql` — enables row level security on every table and
+  revokes the anon/authenticated privileges. 0001–0004 had left RLS off, so the
+  project's anon key could read and change every table (`docs/architecture.md`
+  gap #10). The service-role key the backend uses is unaffected. Applies cleanly in
+  the local stack below; **not yet run against a hosted Supabase project.**
+
+**Rule for new tables:** enable RLS in the migration that creates the table;
+`services/ai-review/tests/test_migrations_rls.py` fails otherwise.
+
+## Local stack (`config.toml`)
+
+`config.toml` defines a small local Supabase stack (Postgres 17, PostgREST, the API
+gateway, auth for the keys) used only by the store contract tests:
+`npx --yes supabase@2.122.1 start` applies these migrations to it. See
+`docs/store-contract-tests.md`. It is not a deployment configuration.
 
 ## What's intentionally not here yet
 

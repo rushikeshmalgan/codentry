@@ -21,17 +21,26 @@ Total cost: $0 — every service used has a free tier sufficient for this.
 3. In Project Settings → API, copy:
    - **Project URL** → this is `SUPABASE_URL`
    - **service_role key** (not the `anon` key) → this is `SUPABASE_SERVICE_ROLE_KEY`
-4. Apply the four migrations, in order, via the SQL Editor (paste each
-   file's contents and run it):
+4. Apply the five migrations, in order, via the SQL Editor (paste each
+   file's contents and run it). All five apply cleanly to Postgres 17 in a
+   **local** Supabase stack; none has been applied to a hosted project yet, so
+   report any SQL error verbatim:
    - `supabase/migrations/0001_enable_pgvector.sql`
    - `supabase/migrations/0002_github_app_bookkeeping.sql`
    - `supabase/migrations/0003_findings.sql`
    - `supabase/migrations/0004_durable_events_and_jobs.sql` (Phase 0: durable
-     webhook events + job queue; **not yet run against a live database** —
-     report any SQL error verbatim)
+     webhook events + job queue)
+   - `supabase/migrations/0005_lock_down_data_api.sql` (**required before
+     anything connects:** enables row level security on every table and revokes
+     the anon/authenticated privileges; without it the project's anon key can
+     read and change every Codentry table, `docs/architecture.md` gap #10)
 5. Confirm in Table Editor that `installations`, `repositories`,
    `pull_requests`, `review_runs`, `webhook_deliveries`, and `findings` all
-   exist (empty is fine — they just need to exist).
+   exist (empty is fine — they just need to exist). Then confirm row level
+   security in the SQL Editor; every row must say `true`:
+   `select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r';`
+6. Once Render is up (Step 2), `track_g_check.py`'s `anon_data_api_closed` check
+   (`docs/track-g-checklist.md`) confirms the anon key is refused on this project.
 
 Full detail: `supabase/README.md`.
 
@@ -60,10 +69,13 @@ Full detail: `supabase/README.md`.
      doesn't exist yet.
 4. Wait for the deploy to finish. Note the service's public URL, e.g.
    `https://codentry-ai-review.onrender.com`.
-5. **Verify #1 (Node available):** check the build logs for the
-   `npm install` step (inside `analysis/eslint-baseline`) — confirm it
-   completed without error. This is the check you asked for; if it fails
-   here, see the fallback note in `docs/deployment.md`.
+5. **Verify #1 (Node available):** the service now builds from
+   `services/ai-review/Dockerfile`, which carries its own Node binary and the
+   pinned ESLint baseline, so there is no Node-on-Render question left. Check
+   that the build log shows the `npm ci` stage and the final image export
+   without error. (The image has been built and run locally; it has **never
+   been built on Render**.) Note the build and first-start durations for
+   `docs/deployment.md`.
 6. **Verify (health check):**
    `curl https://<your-render-url>/health` → should return
    `{"status":"ok",...}`.
@@ -120,7 +132,10 @@ Full detail: `docs/deployment.md`.
 
 ## Step 5 — Run the actual end-to-end verification
 
-This is where your original 8 checks get answered for real. Open a pull
+This is where your original 8 checks get answered for real. **Most of them are
+scripted:** follow `docs/track-g-checklist.md` (cold start, delivery, job,
+findings, redelivery dedup, Data API exposure), which appends its results to
+`docs/REAL_RUN_LOG.md`. For the rest, open a pull
 request on the test repository you installed the App on, then work through
 `docs/staging-test-phase2.md` section A ("End-to-end staging test") and
 `docs/static-analysis.md`'s failure-behavior section if anything comes back
@@ -128,7 +143,7 @@ request on the test repository you installed the App on, then work through
 
 | Your check | Where to look |
 |---|---|
-| Node/ESLint/Semgrep work on Render | Render build logs (Step 2.5) + the review run's final status not being `failed` with an eslint/semgrep error |
+| Node/ESLint/Semgrep work on Render | Render build logs (Step 2.5) + the review run's final status not being `failed` or `partial` with an eslint/semgrep error. A `partial` with a Semgrep timeout reason means the free-tier CPU is too slow for the 30 s Semgrep limit (see `docs/deployment.md`, "Free-tier CPU risk"). |
 | 30s timeout behavior | Only observable if a file is large/slow enough to trigger it — not expected on a normal PR; safe to skip unless you want to construct a pathological test file |
 | Real PR reaches the backend | GitHub App → Advanced → Recent Deliveries shows a 202 |
 | Changed files fetched via installation token | Render logs show `review_run_started` followed by `review_run_completed`/`failed` with a specific reason if auth failed |
